@@ -1,0 +1,121 @@
+# =====================================================================
+# Bot de atendimento para pousadas — ambiente local de TESTE
+# Sobe 5 serviços numa mesma rede Docker ("botnet"):
+#   - n8n ..................... orquestra o bot (http://localhost:5678)
+#   - evolution-api ........... ponte com o WhatsApp (http://localhost:8080)
+#   - evolution-manager ....... painel web da Evolution (http://localhost:3000)
+#   - postgres ................ banco da Evolution API
+#   - redis ................... cache da Evolution API
+# Uso:  docker compose up -d      |  parar: docker compose down
+# =====================================================================
+
+services:
+  # ---------------------------------------------------------------
+  # n8n — onde fica o workflow do bot
+  # ---------------------------------------------------------------
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"                      # painel do n8n no navegador
+    environment:
+      - GENERIC_TIMEZONE=${TIMEZONE}     # fuso dos agendamentos (Cron)
+      - TZ=${TIMEZONE}                   # fuso do container
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY}  # criptografa as credenciais salvas
+      - WEBHOOK_URL=http://localhost:5678/        # URL base exibida nos nós Webhook
+      - N8N_SECURE_COOKIE=false          # permite login por http no localhost
+      - N8N_DIAGNOSTICS_ENABLED=false    # não envia telemetria
+    volumes:
+      - n8n_data:/home/node/.n8n         # guarda workflows/credenciais (SQLite)
+      - ./workflows:/workflows           # pasta do repositório p/ importar/exportar JSON
+    networks:
+      - botnet
+
+  # ---------------------------------------------------------------
+  # Evolution API — conecta um número de WhatsApp (QR code ou Cloud API)
+  # ---------------------------------------------------------------
+  evolution-api:
+    image: evoapicloud/evolution-api:latest
+    container_name: evolution_api
+    restart: unless-stopped
+    depends_on:
+      - postgres
+      - redis
+    ports:
+      - "8080:8080"                      # API REST + webhooks
+    environment:
+      - SERVER_URL=http://localhost:8080
+      - AUTHENTICATION_API_KEY=${EVOLUTION_API_KEY}   # chave global da API (header "apikey")
+      # Banco de dados (o serviço "postgres" abaixo)
+      - DATABASE_PROVIDER=postgresql
+      - DATABASE_CONNECTION_URI=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=evolution_api
+      - DATABASE_CONNECTION_CLIENT_NAME=bot_pousadas
+      - DATABASE_SAVE_DATA_INSTANCE=true
+      - DATABASE_SAVE_DATA_NEW_MESSAGE=true
+      - DATABASE_SAVE_MESSAGE_UPDATE=false
+      - DATABASE_SAVE_DATA_CONTACTS=true
+      - DATABASE_SAVE_DATA_CHATS=true
+      # Cache (o serviço "redis" abaixo)
+      - CACHE_REDIS_ENABLED=true
+      - CACHE_REDIS_URI=redis://redis:6379/6
+      - CACHE_REDIS_PREFIX_KEY=evolution
+      - CACHE_LOCAL_ENABLED=false
+      - LANGUAGE=pt-BR
+    volumes:
+      - evolution_instances:/evolution/instances    # sessões do WhatsApp
+    networks:
+      - botnet
+
+  # ---------------------------------------------------------------
+  # Painel web da Evolution — criar instância e ler o QR code
+  # ---------------------------------------------------------------
+  evolution-manager:
+    image: evoapicloud/evolution-manager:latest
+    container_name: evolution_manager
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    networks:
+      - botnet
+
+  # ---------------------------------------------------------------
+  # Postgres — banco usado pela Evolution API
+  # ---------------------------------------------------------------
+  postgres:
+    image: postgres:15
+    container_name: evolution_postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB}
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - botnet
+
+  # ---------------------------------------------------------------
+  # Redis — cache da Evolution API
+  # ---------------------------------------------------------------
+  redis:
+    image: redis:7
+    container_name: evolution_redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes   # persiste o cache em disco
+    volumes:
+      - redis_data:/data
+    networks:
+      - botnet
+
+# Volumes nomeados: os dados sobrevivem a "docker compose down"
+volumes:
+  n8n_data:
+  evolution_instances:
+  postgres_data:
+  redis_data:
+
+# Rede interna: os serviços se enxergam pelo nome (ex.: http://n8n:5678)
+networks:
+  botnet:
+    name: botnet

@@ -1,0 +1,9 @@
+data,quarto,tipo,capacidade,preco_diaria,status
+2026-12-20,101,Standard,2,350,livre
+2026-12-20,102,Standard,2,350,ocupado
+2026-12-20,201,Suíte vista mar,3,520,livre
+2026-12-21,101,Standard,2,350,livre
+2026-12-21,102,Standard,2,350,livre
+2026-12-21,201,Suíte vista mar,3,520,ocupado
+2026-12-31,101,Standard,2,690,livre
+2026-12-31,201,Suíte vista mar,3,990,livre

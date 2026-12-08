@@ -1,0 +1,12 @@
+# Segredos — nunca versionar
+.env
+
+# Arquivos do sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Backups locais
+*.bak
+*.log
